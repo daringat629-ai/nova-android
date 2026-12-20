@@ -31,8 +31,8 @@ class MainActivity : Activity() {
 
     private val termuxPerm = "com.termux.permission.RUN_COMMAND"
     private val termuxHome = "/data/data/com.termux/files/home"
-    private val setupCmd =
-        "sh -c \"\$(curl -fsSL https://raw.githubusercontent.com/daringat629-ai/nova-android/ubuntu-mobile/scripts/termux-setup.sh)\""
+    private fun setupCmd(): String =
+        "sh -c \"\$(curl -fsSL https://raw.githubusercontent.com/daringat629-ai/nova-android/ubuntu-mobile/scripts/termux-setup.sh)\" _ ${password()} ${geometry()}"
 
     private val ui = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences("um", MODE_PRIVATE) }
@@ -79,6 +79,7 @@ class MainActivity : Activity() {
             addView(btn("■ Стоп") { stop() })
             addView(btn("⌨") { toggleKeyboard() })
             addView(btn("Установка") { copySetup() })
+            addView(btn("Termux") { openTermux() })
             addView(btn("✕") { setBarVisible(false) })
             addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
@@ -102,11 +103,8 @@ class MainActivity : Activity() {
         applyImmersive()
 
         // Если рабочий стол уже запущен с прошлого раза, подключаемся сразу.
-        val saved = prefs.getString("pw", null)
-        if (saved != null) {
-            status.text = "Ищу запущенный рабочий стол…"
-            waitAndOpen(saved, 0, 4000)
-        }
+        status.text = "Ищу запущенный рабочий стол…"
+        waitAndOpen(password(), 0, 4000)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -122,31 +120,34 @@ class MainActivity : Activity() {
     // ---------- действия ----------
 
     private fun start() {
-        if (checkSelfPermission(termuxPerm) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(termuxPerm), 1)
-            say("Разреши доступ к Termux и нажми «Запуск» ещё раз")
-            return
-        }
-        val w = (root.width / 2).coerceIn(640, 1920) and 1.inv()
-        val h = (root.height / 2).coerceIn(360, 1080) and 1.inv()
-        val pw = randomPassword()
-        prefs.edit().putString("pw", pw).apply()
-        if (runTermux("start.sh", pw, "${w}x$h")) {
+        val pw = password()
+        if (checkSelfPermission(termuxPerm) == PackageManager.PERMISSION_GRANTED && runTermux("start.sh")) {
             say("Запускаю Ubuntu…")
             waitAndOpen(pw, 7000, 180_000)
+        } else {
+            // Без разрешения на запуск команд: стартуем вручную в Termux, приложение само подключится.
+            say("Запусти в Termux: ~/ubuntu-mobile/start.sh")
+            copyText("~/ubuntu-mobile/start.sh")
+            Toast.makeText(this, "Команда скопирована. Вставь в Termux.", Toast.LENGTH_LONG).show()
+            waitAndOpen(pw, 0, 300_000)
         }
     }
 
     private fun stop() {
         generation++
+        web.loadUrl("about:blank")
+        setBarVisible(true)
         if (checkSelfPermission(termuxPerm) == PackageManager.PERMISSION_GRANTED && runTermux("stop.sh")) {
-            prefs.edit().remove("pw").apply()
-            web.loadUrl("about:blank")
             say("Остановлено")
-            setBarVisible(true)
         } else {
-            say("Нет доступа к Termux")
+            say("Останови в Termux: ~/ubuntu-mobile/stop.sh")
+            copyText("~/ubuntu-mobile/stop.sh")
         }
+    }
+
+    private fun openTermux() {
+        val i = packageManager.getLaunchIntentForPackage("com.termux")
+        if (i != null) startActivity(i) else say("Termux не найден")
     }
 
     private fun toggleKeyboard() {
@@ -158,10 +159,14 @@ class MainActivity : Activity() {
     }
 
     private fun copySetup() {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("setup", setupCmd))
+        copyText(setupCmd())
         Toast.makeText(this, "Команда установки скопирована. Вставь её в Termux.", Toast.LENGTH_LONG).show()
         say("Команда скопирована, вставь в Termux")
+    }
+
+    private fun copyText(t: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("um", t))
     }
 
     // ---------- Termux ----------
@@ -233,6 +238,23 @@ class MainActivity : Activity() {
 
     private fun say(t: String) {
         status.text = t
+    }
+
+    // Постоянный пароль: создаётся один раз и передаётся в Termux командой установки.
+    private fun password(): String {
+        var pw = prefs.getString("pw", null)
+        if (pw == null) {
+            pw = randomPassword()
+            prefs.edit().putString("pw", pw).apply()
+        }
+        return pw
+    }
+
+    private fun geometry(): String {
+        val m = resources.displayMetrics
+        val w = (maxOf(m.widthPixels, m.heightPixels) / 2).coerceIn(640, 1920) and 1.inv()
+        val h = (minOf(m.widthPixels, m.heightPixels) / 2).coerceIn(360, 1080) and 1.inv()
+        return "${w}x$h"
     }
 
     private fun randomPassword(): String {

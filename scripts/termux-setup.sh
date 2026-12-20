@@ -7,6 +7,13 @@ if [ "$(id -u)" = "0" ]; then
   exit 1
 fi
 
+PW="$1"
+GEOM="${2:-1280x720}"
+if [ -z "$PW" ]; then
+  echo "Нет пароля. Скопируй команду кнопкой «Установка» в приложении Ubuntu Mobile."
+  exit 1
+fi
+
 BASE="https://raw.githubusercontent.com/daringat629-ai/nova-android/ubuntu-mobile/scripts"
 D="$HOME/ubuntu-mobile"
 
@@ -18,6 +25,13 @@ for f in start.sh stop.sh um-start.sh ubuntu-setup.sh; do
   curl -fsSL "$BASE/$f" -o "$D/$f"
 done
 chmod +x "$D"/*.sh
+printf '%s' "$PW" > "$D/pw"
+printf '%s' "$GEOM" > "$D/geom"
+chmod 600 "$D/pw"
+
+# Ярлык для Termux:Widget (если установлен)
+mkdir -p "$HOME/.shortcuts"
+cp "$D/start.sh" "$HOME/.shortcuts/ubuntu-desktop.sh"
 
 echo "==> Разрешаю приложению Ubuntu Mobile управлять Termux"
 P="$HOME/.termux/termux.properties"
@@ -36,5 +50,5 @@ echo "==> Рабочий стол внутри Ubuntu (это долго, ~500 �
 proot-distro login ubuntu --bind "$D:/opt/um" -- sh /opt/um/ubuntu-setup.sh
 
 echo
-echo "Готово. Открой приложение Ubuntu Mobile и нажми «Запуск»."
-echo "Если Android спросит доступ к Termux, разреши."
+echo "Готово. Запуск рабочего стола: ~/ubuntu-mobile/start.sh"
+echo "Потом открой приложение Ubuntu Mobile, оно подключится само."
