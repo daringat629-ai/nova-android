@@ -2,7 +2,7 @@ name: Build FinWise APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ finwise ]
   workflow_dispatch:
 
 permissions:
@@ -35,5 +35,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/release/app-release.apk FinWise.apk
-          gh release delete latest --yes --cleanup-tag || true
-          gh release create latest FinWise.apk --title "FinWise (последняя сборка)" --notes "Сборка из ${GITHUB_SHA::7}"
+          gh release delete finwise-latest --yes --cleanup-tag || true
+          gh release create finwise-latest --target ${GITHUB_SHA} FinWise.apk --title "FinWise (последняя сборка)" --notes "Сборка из ${GITHUB_SHA::7}"
