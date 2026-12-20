@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FinWise</string>
+    <string name="nav_home">Главная</string>
+    <string name="nav_transactions">Операции</string>
+    <string name="nav_budget">Бюджет</string>
+    <string name="nav_goals">Цели</string>
+    <string name="nav_more">Ещё</string>
+    <string name="title_assistant">Финансовый помощник</string>
+    <string name="title_education">Обучение</string>
+    <string name="title_stats">Статистика</string>
+    <string name="title_recurring">Регулярные платежи</string>
+    <string name="title_settings">Настройки</string>
+    <string name="balance">Общий баланс</string>
+    <string name="income_month">Доходы за месяц</string>
+    <string name="expense_month">Расходы за месяц</string>
+    <string name="available">Доступный остаток</string>
+    <string name="recent">Последние операции</string>
+    <string name="expenses_chart">Расходы по категориям</string>
+    <string name="income">Доход</string>
+    <string name="expense">Расход</string>
+    <string name="save">Сохранить</string>
+    <string name="cancel">Отмена</string>
+    <string name="delete">Удалить</string>
+    <string name="add">Добавить</string>
+    <string name="search">Поиск</string>
+    <string name="empty">Пока пусто</string>
+    <string name="amount">Сумма</string>
+    <string name="note">Описание</string>
+    <string name="date">Дата</string>
+    <string name="category">Категория</string>
+    <string name="currency">Валюта</string>
+    <string name="pin_enter">Введите PIN-код</string>
+    <string name="pin_wrong">Неверный PIN</string>
+    <string name="biometric">Войти по отпечатку</string>
+    <string name="language">Язык</string>
+    <string name="theme">Тема</string>
+    <string name="new_tx">Новая операция</string>
+    <string name="edit_tx">Редактирование</string>
+    <string name="see_all">Все</string>
+</resources>
