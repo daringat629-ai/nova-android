@@ -23,6 +23,30 @@ jobs:
         with:
           gradle-version: 8.9
 
+      - name: Fetch proot (Termux build, arm64)
+        run: |
+          set -euxo pipefail
+          BASE=https://packages.termux.dev/apt/termux-main
+          curl -fsSL "$BASE/dists/stable/main/binary-aarch64/Packages" -o Packages
+          field() {
+            awk -v p="$1" -v f="$2" 'BEGIN{RS="";FS="\n"} {hit=0;v="";for(i=1;i<=NF;i++){if($i=="Package: "p)hit=1; if(index($i,f": ")==1)v=substr($i,length(f)+3)} if(hit){print v;exit}}' Packages
+          }
+          for p in proot libtalloc; do
+            f=$(field $p Filename)
+            echo "$p -> $f"
+            curl -fsSL "$BASE/$f" -o "$p.deb"
+            dpkg-deb -x "$p.deb" "x-$p"
+          done
+          echo "proot depends: $(field proot Depends)"
+          P=x-proot/data/data/com.termux/files/usr
+          T=x-libtalloc/data/data/com.termux/files/usr/lib
+          mkdir -p app/src/main/jniLibs/arm64-v8a app/src/main/assets
+          cp -L "$P/bin/proot" app/src/main/jniLibs/arm64-v8a/libproot.so
+          cp -L "$(find x-proot -path '*libexec/proot/loader' | head -1)" app/src/main/jniLibs/arm64-v8a/libproot-loader.so
+          cp -L "$T/libtalloc.so.2" app/src/main/assets/libtalloc.so.2
+          readelf -d app/src/main/jniLibs/arm64-v8a/libproot.so | grep -E 'NEEDED|RPATH|RUNPATH' || true
+          ls -l app/src/main/jniLibs/arm64-v8a app/src/main/assets
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
 
