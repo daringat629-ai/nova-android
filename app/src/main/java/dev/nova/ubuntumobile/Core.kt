@@ -78,8 +78,10 @@ object Proot {
         val lib = File(c.filesDir, "lib").apply { mkdirs() }
         File(c.filesDir, "tmp").mkdirs()
         File(c.filesDir, "shm").mkdirs()
-        val dst = File(lib, "libtalloc.so.2")
-        c.assets.open("libtalloc.so.2").use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
+        for (n in listOf("libtalloc.so.2", "libandroid-shmem.so")) {
+            val dst = File(lib, n)
+            c.assets.open(n).use { i -> dst.outputStream().use { o -> i.copyTo(o) } }
+        }
     }
 
     fun command(c: Context, vararg guest: String): ProcessBuilder {

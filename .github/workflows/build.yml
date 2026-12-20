@@ -31,7 +31,7 @@ jobs:
           field() {
             awk -v p="$1" -v f="$2" 'BEGIN{RS="";FS="\n"} {hit=0;v="";for(i=1;i<=NF;i++){if($i=="Package: "p)hit=1; if(index($i,f": ")==1)v=substr($i,length(f)+3)} if(hit){print v;exit}}' Packages
           }
-          for p in proot libtalloc; do
+          for p in proot libtalloc libandroid-shmem; do
             f=$(field $p Filename)
             echo "$p -> $f"
             curl -fsSL "$BASE/$f" -o "$p.deb"
@@ -44,6 +44,8 @@ jobs:
           cp -L "$P/bin/proot" app/src/main/jniLibs/arm64-v8a/libproot.so
           cp -L "$(find x-proot -path '*libexec/proot/loader' | head -1)" app/src/main/jniLibs/arm64-v8a/libproot-loader.so
           cp -L "$T/libtalloc.so.2" app/src/main/assets/libtalloc.so.2
+          cp -L x-libandroid-shmem/data/data/com.termux/files/usr/lib/libandroid-shmem.so app/src/main/assets/libandroid-shmem.so
+          readelf -d app/src/main/assets/libandroid-shmem.so | grep -E 'NEEDED' || true
           readelf -d app/src/main/jniLibs/arm64-v8a/libproot.so | grep -E 'NEEDED|RPATH|RUNPATH' || true
           ls -l app/src/main/jniLibs/arm64-v8a app/src/main/assets
 
