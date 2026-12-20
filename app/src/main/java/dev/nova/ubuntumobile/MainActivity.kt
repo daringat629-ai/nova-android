@@ -1,15 +1,21 @@
 package dev.nova.ubuntumobile
 
+import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -20,37 +26,37 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
 
-    private val termuxPerm = "com.termux.permission.RUN_COMMAND"
-    private val termuxHome = "/data/data/com.termux/files/home"
-    private fun setupCmd(): String =
-        "sh -c \"\$(curl -fsSL https://raw.githubusercontent.com/daringat629-ai/nova-android/ubuntu-mobile/scripts/termux-setup.sh)\" _ ${password()} ${geometry()}"
-
     private val ui = Handler(Looper.getMainLooper())
-    private val prefs by lazy { getSharedPreferences("um", MODE_PRIVATE) }
 
-    private lateinit var root: FrameLayout
     private lateinit var web: WebView
     private lateinit var bar: LinearLayout
     private lateinit var status: TextView
     private lateinit var reveal: TextView
+    private lateinit var panel: LinearLayout
+    private lateinit var installBtn: Button
+    private lateinit var logScroll: ScrollView
+    private lateinit var logText: TextView
 
-    // Увеличивается при каждом новом ожидании, чтобы старые опросы сами останавливались.
     private var generation = 0
+    private var waiting = false
+    private var opened = false
+    private var logVisible = false
+    private var lastLogVersion = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
 
         web = WebView(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -61,12 +67,52 @@ class MainActivity : Activity() {
             webViewClient = WebViewClient()
             webChromeClient = WebChromeClient()
         }
-        root.addView(web, lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(web, FrameLayout.LayoutParams(-1, -1))
 
+        // Лог (снизу)
+        logText = TextView(this).apply {
+            setTextColor(0xFFB0FFB0.toInt())
+            textSize = 11f
+            typeface = Typeface.MONOSPACE
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+        }
+        logScroll = ScrollView(this).apply {
+            setBackgroundColor(0xE6000000.toInt())
+            visibility = View.GONE
+            addView(logText)
+        }
+        root.addView(logScroll, FrameLayout.LayoutParams(-1, dp(180), Gravity.BOTTOM))
+
+        // Панель установки (по центру)
+        val title = TextView(this).apply {
+            text = "Ubuntu Mobile"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+        }
+        val info = TextView(this).apply {
+            text = "Рабочий стол Ubuntu внутри приложения, без Termux.\n" +
+                "Скачает образ Ubuntu и установит XFCE: около 400 МБ загрузки и 1,5 ГБ на диске, " +
+                "10–30 минут. Нужен Wi-Fi."
+            textSize = 14f
+            setTextColor(0xFFCCCCCC.toInt())
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(12), dp(24), dp(12))
+        }
+        installBtn = styledButton("Установить Ubuntu") { startInstall() }
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            addView(title)
+            addView(info)
+            addView(installBtn)
+        }
+        root.addView(panel, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+
+        // Верхняя панель
         status = TextView(this).apply {
             setTextColor(Color.WHITE)
             textSize = 12f
-            text = "Нажми «Запуск»"
             setPadding(dp(8), 0, dp(8), 0)
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -75,18 +121,15 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setBackgroundColor(0xE6000000.toInt())
             setPadding(dp(6), dp(4), dp(6), dp(4))
-            addView(btn("▶ Запуск") { start() })
-            addView(btn("■ Стоп") { stop() })
-            addView(btn("⌨") { toggleKeyboard() })
-            addView(btn("Установка") { copySetup() })
-            addView(btn("Termux") { openTermux() })
-            addView(btn("✕") { setBarVisible(false) })
+            addView(styledButton("▶ Запуск") { startUbuntu() })
+            addView(styledButton("■ Стоп") { stopUbuntu() })
+            addView(styledButton("⌨") { toggleKeyboard() })
+            addView(styledButton("Данные") { showInfo() })
+            addView(styledButton("Лог") { toggleLog() })
+            addView(styledButton("✕") { setBarVisible(false) })
             addView(status, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        root.addView(
-            bar,
-            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
-        )
+        root.addView(bar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
 
         reveal = TextView(this).apply {
             text = "≡"
@@ -101,10 +144,15 @@ class MainActivity : Activity() {
 
         setContentView(root)
         applyImmersive()
+        ui.post(ticker)
+    }
 
-        // Если рабочий стол уже запущен с прошлого раза, подключаемся сразу.
-        status.text = "Ищу запущенный рабочий стол…"
-        waitAndOpen(password(), 0, 4000)
+    override fun onResume() {
+        super.onResume()
+        // Приложение открыли заново: если Ubuntu должен работать, а сервис не жив, поднимаем.
+        if (U.installed(this) && Bus.state == "idle" && U.prefs(this).getBoolean("want", false)) {
+            startUbuntu()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -117,37 +165,88 @@ class MainActivity : Activity() {
         moveTaskToBack(true)
     }
 
+    // ---------- обновление экрана ----------
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            tick()
+            ui.postDelayed(this, 700)
+        }
+    }
+
+    private fun tick() {
+        val installed = U.installed(this)
+        val st = Bus.state
+        panel.visibility = if (installed) View.GONE else View.VISIBLE
+        installBtn.isEnabled = st != "installing"
+        installBtn.text = if (st == "installing") "Идёт установка…" else "Установить Ubuntu"
+
+        if (!installed && st == "installing" && !logVisible) {
+            logVisible = true
+            logScroll.visibility = View.VISIBLE
+        }
+        if (logVisible && Bus.version != lastLogVersion) {
+            lastLogVersion = Bus.version
+            logText.text = Bus.snapshot()
+            logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+        }
+
+        if (installed) {
+            if (st == "running") {
+                if (!opened && !waiting) {
+                    say("Жду рабочий стол…")
+                    waitAndOpen(3000, 600_000)
+                }
+            } else if (st == "idle" && !waiting) {
+                say("Остановлено. Нажми «Запуск»")
+            }
+        } else if (st == "idle") {
+            say("Ubuntu не установлен")
+        } else {
+            say("Установка Ubuntu идёт…")
+        }
+    }
+
     // ---------- действия ----------
 
-    private fun start() {
-        val pw = password()
-        if (checkSelfPermission(termuxPerm) == PackageManager.PERMISSION_GRANTED && runTermux("up.sh")) {
-            say("Поднимаю SSH и рабочий стол…")
-            waitAndOpen(pw, 7000, 180_000)
-        } else {
-            // Без разрешения на запуск команд: стартуем вручную в Termux, приложение само подключится.
-            say("Запусти в Termux: ~/ubuntu-mobile/up.sh")
-            copyText("~/ubuntu-mobile/up.sh")
-            Toast.makeText(this, "Команда скопирована. Вставь в Termux.", Toast.LENGTH_LONG).show()
-            waitAndOpen(pw, 0, 300_000)
+    private fun askNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
 
-    private fun stop() {
+    private fun startInstall() {
+        askNotifications()
+        startForegroundService(
+            Intent(this, UbuntuService::class.java).setAction(UbuntuService.ACTION_INSTALL)
+        )
+    }
+
+    private fun startUbuntu() {
+        if (!U.installed(this)) {
+            say("Сначала установи Ubuntu")
+            return
+        }
+        askNotifications()
+        opened = false
+        startForegroundService(
+            Intent(this, UbuntuService::class.java).setAction(UbuntuService.ACTION_START)
+        )
+        say("Запускаю Ubuntu…")
+        waitAndOpen(3000, 600_000)
+    }
+
+    private fun stopUbuntu() {
         generation++
+        waiting = false
+        opened = false
         web.loadUrl("about:blank")
+        startService(Intent(this, UbuntuService::class.java).setAction(UbuntuService.ACTION_STOP))
         setBarVisible(true)
-        if (checkSelfPermission(termuxPerm) == PackageManager.PERMISSION_GRANTED && runTermux("stop.sh")) {
-            say("Остановлено")
-        } else {
-            say("Останови в Termux: ~/ubuntu-mobile/stop.sh")
-            copyText("~/ubuntu-mobile/stop.sh")
-        }
-    }
-
-    private fun openTermux() {
-        val i = packageManager.getLaunchIntentForPackage("com.termux")
-        if (i != null) startActivity(i) else say("Termux не найден")
+        say("Остановлено")
     }
 
     private fun toggleKeyboard() {
@@ -158,45 +257,55 @@ class MainActivity : Activity() {
         )
     }
 
-    private fun copySetup() {
-        copyText(setupCmd())
-        Toast.makeText(this, "Команда установки скопирована. Вставь её в Termux.", Toast.LENGTH_LONG).show()
-        say("Команда скопирована, вставь в Termux")
+    private fun toggleLog() {
+        logVisible = !logVisible
+        logScroll.visibility = if (logVisible) View.VISIBLE else View.GONE
+        lastLogVersion = -1
     }
 
-    private fun copyText(t: String) {
-        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("um", t))
-    }
-
-    // ---------- Termux ----------
-
-    private fun runTermux(script: String, vararg args: String): Boolean {
-        return try {
-            val i = Intent("com.termux.RUN_COMMAND")
-                .setClassName("com.termux", "com.termux.app.RunCommandService")
-            i.putExtra("com.termux.RUN_COMMAND_PATH", "$termuxHome/ubuntu-mobile/$script")
-            i.putExtra("com.termux.RUN_COMMAND_ARGUMENTS", args.toList().toTypedArray())
-            i.putExtra("com.termux.RUN_COMMAND_WORKDIR", termuxHome)
-            i.putExtra("com.termux.RUN_COMMAND_BACKGROUND", true)
-            startForegroundService(i)
-            true
-        } catch (e: Exception) {
-            say("Termux не отвечает: ${e.message}")
-            false
-        }
+    private fun showInfo() {
+        val pw = U.password(this)
+        AlertDialog.Builder(this)
+            .setTitle("Данные для входа")
+            .setMessage(
+                "SSH для Termius (только с этого телефона):\n" +
+                    "Адрес: 127.0.0.1\nПорт: 2222\nПользователь: root\nПароль: $pw\n\n" +
+                    "Чтобы Android не убивал Ubuntu в фоне, разреши работу без ограничений " +
+                    "кнопкой «Работа в фоне» и отключи лимит дочерних процессов в " +
+                    "«Параметрах разработчика»."
+            )
+            .setPositiveButton("Скопировать пароль") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("pw", pw))
+                Toast.makeText(this, "Пароль скопирован", Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton("Работа в фоне") { _, _ ->
+                try {
+                    startActivity(
+                        Intent(
+                            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:$packageName")
+                        )
+                    )
+                } catch (e: Exception) {
+                    startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                }
+            }
+            .setNegativeButton("Закрыть", null)
+            .show()
     }
 
     // ---------- ожидание и показ рабочего стола ----------
 
-    private fun waitAndOpen(pw: String, delayMs: Long, timeoutMs: Long) {
+    private fun waitAndOpen(delayMs: Long, timeoutMs: Long) {
         val gen = ++generation
+        waiting = true
         thread {
             if (delayMs > 0) Thread.sleep(delayMs)
             val t0 = System.currentTimeMillis()
             while (gen == generation && System.currentTimeMillis() - t0 < timeoutMs) {
                 if (alive()) {
-                    ui.post { if (gen == generation) open(pw) }
+                    ui.post { if (gen == generation) open() }
                     return@thread
                 }
                 val sec = (System.currentTimeMillis() - t0) / 1000
@@ -204,7 +313,10 @@ class MainActivity : Activity() {
                 Thread.sleep(1500)
             }
             ui.post {
-                if (gen == generation) say("Не запущено. Нажми «Запуск» или проверь «Установка»")
+                if (gen == generation) {
+                    waiting = false
+                    say("Рабочий стол не отвечает. Открой «Лог»")
+                }
             }
         }
     }
@@ -220,10 +332,12 @@ class MainActivity : Activity() {
         false
     }
 
-    private fun open(pw: String) {
+    private fun open() {
+        waiting = false
+        opened = true
         web.loadUrl(
             "http://127.0.0.1:6080/vnc.html?autoconnect=true&resize=scale" +
-                "&reconnect=true&reconnect_delay=1500&password=$pw"
+                "&reconnect=true&reconnect_delay=1500&password=${U.password(this)}"
         )
         say("Готово")
         ui.postDelayed({ setBarVisible(false) }, 2500)
@@ -240,30 +354,7 @@ class MainActivity : Activity() {
         status.text = t
     }
 
-    // Постоянный пароль: создаётся один раз и передаётся в Termux командой установки.
-    private fun password(): String {
-        var pw = prefs.getString("pw", null)
-        if (pw == null) {
-            pw = randomPassword()
-            prefs.edit().putString("pw", pw).apply()
-        }
-        return pw
-    }
-
-    private fun geometry(): String {
-        val m = resources.displayMetrics
-        val w = (maxOf(m.widthPixels, m.heightPixels) / 2).coerceIn(640, 1920) and 1.inv()
-        val h = (minOf(m.widthPixels, m.heightPixels) / 2).coerceIn(360, 1080) and 1.inv()
-        return "${w}x$h"
-    }
-
-    private fun randomPassword(): String {
-        val chars = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        val r = SecureRandom()
-        return (1..8).map { chars[r.nextInt(chars.length)] }.joinToString("")
-    }
-
-    private fun btn(t: String, f: () -> Unit) = Button(this).apply {
+    private fun styledButton(t: String, f: () -> Unit) = Button(this).apply {
         text = t
         isAllCaps = false
         textSize = 13f
@@ -279,8 +370,6 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { rightMargin = dp(6) }
     }
-
-    private fun lp(w: Int, h: Int) = FrameLayout.LayoutParams(w, h)
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
