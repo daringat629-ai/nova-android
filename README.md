@@ -21,3 +21,11 @@ Android-приложение: рабочий стол Ubuntu (XFCE) из кон�
 | `scripts/ubuntu-setup.sh` | Установка XFCE, TigerVNC, noVNC в Ubuntu |
 | `scripts/start.sh`, `stop.sh` | Запуск и остановка из приложения |
 | `scripts/um-start.sh` | Запуск VNC внутри Ubuntu |
+
+## Всё одной командой
+
+`~/ubuntu-mobile/up.sh` поднимает SSH для Termius (127.0.0.1:2222) и рабочий стол. Запускается повторно без вреда, включает сторожа (проверка каждые 30 с).
+
+- После перезагрузки телефона `up.sh` запускается сам через Termux:Boot.
+- Ярлык `ubuntu-up.sh` для Termux:Widget: одно нажатие на домашнем экране, даже если Termux закрыт.
+- `sh ~/ubuntu-mobile/adb-setup.sh`: одноразово выдаёт приложению право запускать команды Termux и отключает лимит фоновых процессов Android.

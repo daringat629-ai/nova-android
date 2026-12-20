@@ -14,14 +14,14 @@ if [ -z "$PW" ]; then
   exit 1
 fi
 
-BASE="https://raw.githubusercontent.com/daringat629-ai/nova-android/ubuntu-mobile/scripts"
+BASE="${UM_BASE:-https://raw.githubusercontent.com/daringat629-ai/nova-android/ubuntu-mobile/scripts}"
 D="$HOME/ubuntu-mobile"
 
 echo "==> Пакеты Termux"
 pkg install -y curl tmux proot-distro
 
 mkdir -p "$D" "$HOME/.termux"
-for f in start.sh stop.sh um-start.sh ubuntu-setup.sh; do
+for f in up.sh start.sh stop.sh um-start.sh ubuntu-setup.sh adb-setup.sh; do
   curl -fsSL "$BASE/$f" -o "$D/$f"
 done
 chmod +x "$D"/*.sh
@@ -29,9 +29,17 @@ printf '%s' "$PW" > "$D/pw"
 printf '%s' "$GEOM" > "$D/geom"
 chmod 600 "$D/pw"
 
-# Ярлык для Termux:Widget (если установлен)
+# Ярлык для Termux:Widget (одно нажатие на домашнем экране)
 mkdir -p "$HOME/.shortcuts"
-cp "$D/start.sh" "$HOME/.shortcuts/ubuntu-desktop.sh"
+rm -f "$HOME/.shortcuts/ubuntu-desktop.sh"
+cp "$D/up.sh" "$HOME/.shortcuts/ubuntu-up.sh"
+chmod +x "$HOME/.shortcuts/ubuntu-up.sh"
+
+# Автозапуск после перезагрузки телефона (Termux:Boot)
+mkdir -p "$HOME/.termux/boot"
+rm -f "$HOME/.termux/boot/start-ssh.sh"
+cp "$D/up.sh" "$HOME/.termux/boot/ubuntu-up.sh"
+chmod +x "$HOME/.termux/boot/ubuntu-up.sh"
 
 echo "==> Разрешаю приложению Ubuntu Mobile управлять Termux"
 P="$HOME/.termux/termux.properties"
@@ -50,5 +58,5 @@ echo "==> Рабочий стол внутри Ubuntu (это долго, ~500 �
 proot-distro login ubuntu --bind "$D:/opt/um" -- sh /opt/um/ubuntu-setup.sh
 
 echo
-echo "Готово. Запуск рабочего стола: ~/ubuntu-mobile/start.sh"
+echo "Готово. Поднять всё (SSH + рабочий стол): ~/ubuntu-mobile/up.sh"
 echo "Потом открой приложение Ubuntu Mobile, оно подключится само."

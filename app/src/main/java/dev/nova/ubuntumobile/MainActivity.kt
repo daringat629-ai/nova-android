@@ -121,13 +121,13 @@ class MainActivity : Activity() {
 
     private fun start() {
         val pw = password()
-        if (checkSelfPermission(termuxPerm) == PackageManager.PERMISSION_GRANTED && runTermux("start.sh")) {
-            say("Запускаю Ubuntu…")
+        if (checkSelfPermission(termuxPerm) == PackageManager.PERMISSION_GRANTED && runTermux("up.sh")) {
+            say("Поднимаю SSH и рабочий стол…")
             waitAndOpen(pw, 7000, 180_000)
         } else {
             // Без разрешения на запуск команд: стартуем вручную в Termux, приложение само подключится.
-            say("Запусти в Termux: ~/ubuntu-mobile/start.sh")
-            copyText("~/ubuntu-mobile/start.sh")
+            say("Запусти в Termux: ~/ubuntu-mobile/up.sh")
+            copyText("~/ubuntu-mobile/up.sh")
             Toast.makeText(this, "Команда скопирована. Вставь в Termux.", Toast.LENGTH_LONG).show()
             waitAndOpen(pw, 0, 300_000)
         }
