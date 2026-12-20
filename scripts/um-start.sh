@@ -10,6 +10,12 @@ if ! command -v vncpasswd >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tigervnc-tools
 fi
 
+# gpg-agent в proot зацикливается (npth_pselect) и блокирует старт XFCE
+pkill -f gpg-agent 2>/dev/null
+for f in /usr/bin/gpg-agent /usr/lib/gnupg/gpg-agent; do
+  [ -x "$f" ] && mv "$f" "$f.disabled"
+done
+
 # Убираем остатки прошлых запусков (порт 6080, X-сервер)
 pkill -f 'websockify --web' 2>/dev/null
 pkill -f Xtigervnc 2>/dev/null
