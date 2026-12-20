@@ -5,6 +5,16 @@ GEOM="${2:-1280x720}"
 export HOME=/root USER=root
 C=/root/.config/tigervnc
 
+# vncpasswd в Ubuntu 26.04 лежит в отдельном пакете
+if ! command -v vncpasswd >/dev/null 2>&1; then
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends tigervnc-tools
+fi
+
+# Убираем остатки прошлых запусков (порт 6080, X-сервер)
+pkill -f 'websockify --web' 2>/dev/null
+pkill -f Xtigervnc 2>/dev/null
+sleep 1
+
 mkdir -p "$C" /tmp/runtime-root /tmp/.X11-unix
 chmod 700 /tmp/runtime-root
 chmod 1777 /tmp/.X11-unix
@@ -23,7 +33,6 @@ exec dbus-launch --exit-with-session startxfce4
 XEOF
 chmod +x "$C/xstartup"
 
-pkill -f Xtigervnc 2>/dev/null
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 
 Xtigervnc :1 -localhost -geometry "$GEOM" -depth 24 \

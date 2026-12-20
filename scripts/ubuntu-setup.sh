@@ -6,7 +6,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
   xfce4 xfce4-terminal thunar mousepad dbus-x11 \
-  tigervnc-standalone-server tigervnc-common \
+  tigervnc-standalone-server tigervnc-common tigervnc-tools \
   novnc websockify fonts-noto fonts-dejavu-core \
   ca-certificates curl nano
 
