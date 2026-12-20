@@ -1,0 +1,45 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ubuntu-mobile]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk UbuntuMobile.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: UbuntuMobile-apk
+          path: UbuntuMobile.apk
+
+      - name: Publish latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ubuntu-mobile-latest --cleanup-tag --yes || true
+          gh release create ubuntu-mobile-latest UbuntuMobile.apk \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "Ubuntu Mobile (latest)" \
+            --notes "Автосборка ветки ubuntu-mobile"
