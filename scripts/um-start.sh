@@ -1,20 +1,42 @@
 #!/bin/sh
-# Выполняется ВНУТРИ Ubuntu: поднимает VNC и мост для браузера (noVNC).
+# Выполняется ВНУТРИ Ubuntu: поднимает VNC (Xtigervnc напрямую) и мост для браузера (noVNC).
 PW="$1"
 GEOM="${2:-1280x720}"
 export HOME=/root USER=root
+C=/root/.config/tigervnc
 
-mkdir -p /root/.vnc /tmp/runtime-root
+mkdir -p "$C" /tmp/runtime-root /tmp/.X11-unix
 chmod 700 /tmp/runtime-root
-printf '%s\n' "$PW" | vncpasswd -f > /root/.vnc/passwd
-chmod 600 /root/.vnc/passwd
+chmod 1777 /tmp/.X11-unix
+rm -rf /root/.vnc
 
-vncserver -kill :1 >/dev/null 2>&1
+printf '%s\n' "$PW" | vncpasswd -f > "$C/passwd"
+chmod 600 "$C/passwd"
+
+cat > "$C/xstartup" <<'XEOF'
+#!/bin/sh
+unset SESSION_MANAGER
+unset DBUS_SESSION_BUS_ADDRESS
+export XDG_RUNTIME_DIR=/tmp/runtime-root
+export XDG_SESSION_TYPE=x11
+exec dbus-launch --exit-with-session startxfce4
+XEOF
+chmod +x "$C/xstartup"
+
+pkill -f Xtigervnc 2>/dev/null
 rm -f /tmp/.X1-lock /tmp/.X11-unix/X1
 
-vncserver :1 -localhost yes -geometry "$GEOM" -depth 24 \
-  -rfbauth /root/.vnc/passwd -SecurityTypes VncAuth \
-  -xstartup /root/.vnc/xstartup
+Xtigervnc :1 -localhost -geometry "$GEOM" -depth 24 \
+  -rfbauth "$C/passwd" -SecurityTypes VncAuth -AlwaysShared \
+  >/tmp/xvnc.log 2>&1 &
+
+i=0
+while [ ! -S /tmp/.X11-unix/X1 ] && [ "$i" -lt 30 ]; do
+  sleep 0.5
+  i=$((i + 1))
+done
+
+DISPLAY=:1 sh "$C/xstartup" >/tmp/xfce.log 2>&1 &
 
 # Остаётся на переднем плане, чтобы tmux-сессия жила.
 exec websockify --web /usr/share/novnc 6080 127.0.0.1:5901
