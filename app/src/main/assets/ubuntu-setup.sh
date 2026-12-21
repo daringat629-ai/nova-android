@@ -13,7 +13,7 @@ echo "==> apt update"
 apt-get update
 
 echo "==> Базовые пакеты"
-apt-get install -y --no-install-recommends ca-certificates curl nano sudo
+apt-get install -y --no-install-recommends ca-certificates curl nano sudo git python3 python3-pip python3-venv nodejs npm
 
 echo "==> Рабочий стол XFCE, VNC, noVNC, SSH"
 apt-get install -y --no-install-recommends \

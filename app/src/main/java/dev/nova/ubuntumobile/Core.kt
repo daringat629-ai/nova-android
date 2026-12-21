@@ -13,6 +13,8 @@ import java.io.FilterInputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.SecureRandom
+import org.json.JSONArray
+import org.json.JSONObject
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
@@ -63,6 +65,21 @@ object Bus {
     }
 
     fun snapshot(): String = synchronized(lines) { lines.joinToString("\n") }
+
+    // Состояние и журналы пользовательских сервисов (боты, проекты)
+    val svcState = java.util.concurrent.ConcurrentHashMap<String, String>() // running | restart | stopped
+    private val svcLines = HashMap<String, ArrayDeque<String>>()
+
+    fun slog(name: String, s: String) {
+        synchronized(svcLines) {
+            val q = svcLines.getOrPut(name) { ArrayDeque() }
+            q.addLast(s)
+            while (q.size > 300) q.removeFirst()
+        }
+    }
+
+    fun slogSnapshot(name: String): String =
+        synchronized(svcLines) { svcLines[name]?.joinToString("\n") ?: "" }
 
     @Suppress("unused")
     fun post(f: () -> Unit) {
@@ -276,5 +293,32 @@ object Installer {
             c.assets.open(n).use { i -> f.outputStream().use { o -> i.copyTo(o) } }
             Os.chmod(f.path, 0x1ED) // 0755
         }
+    }
+}
+
+/** Пользовательский сервис: бот или проект, который запускается командой внутри Ubuntu. */
+data class Svc(val name: String, val cmd: String, val dir: String, val auto: Boolean)
+
+object Svcs {
+    fun load(c: Context): MutableList<Svc> {
+        val out = mutableListOf<Svc>()
+        try {
+            val a = JSONArray(U.prefs(c).getString("svcs", "[]"))
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(Svc(o.getString("name"), o.getString("cmd"), o.optString("dir", "/root"), o.optBoolean("auto", true)))
+            }
+        } catch (e: Exception) {
+            // повреждённый список считаем пустым
+        }
+        return out
+    }
+
+    fun save(c: Context, list: List<Svc>) {
+        val a = JSONArray()
+        for (s in list) {
+            a.put(JSONObject().put("name", s.name).put("cmd", s.cmd).put("dir", s.dir).put("auto", s.auto))
+        }
+        U.prefs(c).edit().putString("svcs", a.toString()).apply()
     }
 }

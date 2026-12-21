@@ -15,13 +15,14 @@ import android.os.IBinder
 import android.os.PowerManager
 import kotlin.concurrent.thread
 
-/** Держит Ubuntu живым: свой процесс proot, перезапуск при падении, работа в фоне. */
+/** Держит Ubuntu и пользовательские сервисы живыми: перезапуск при падении, работа в фоне. */
 class UbuntuService : Service() {
 
     companion object {
         const val ACTION_START = "dev.nova.ubuntumobile.START"
         const val ACTION_STOP = "dev.nova.ubuntumobile.STOP"
         const val ACTION_INSTALL = "dev.nova.ubuntumobile.INSTALL"
+        const val ACTION_SVC = "dev.nova.ubuntumobile.SVC"
         private const val CH = "um"
     }
 
@@ -29,6 +30,7 @@ class UbuntuService : Service() {
     @Volatile private var proc: Process? = null
     private var worker: Thread? = null
     private var wake: PowerManager.WakeLock? = null
+    private val runners = HashMap<String, Runner>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -45,6 +47,23 @@ class UbuntuService : Service() {
                     worker = thread { doInstall() }
                 }
             }
+            ACTION_SVC -> {
+                val name = intent?.getStringExtra("name")
+                val on = intent?.getBooleanExtra("on", true) ?: true
+                if (name == null || !U.installed(this)) {
+                    maybeIdle()
+                    return START_NOT_STICKY
+                }
+                if (on) {
+                    goForeground("Работают сервисы Ubuntu")
+                    U.prefs(this).edit().putBoolean("want", true).apply()
+                    wakeOn()
+                    startSvc(name)
+                } else {
+                    stopSvc(name)
+                    maybeIdle()
+                }
+            }
             else -> {
                 if (!U.installed(this)) {
                     stopSelf()
@@ -52,14 +71,17 @@ class UbuntuService : Service() {
                 }
                 goForeground("Ubuntu работает. SSH: 127.0.0.1:2222")
                 U.prefs(this).edit().putBoolean("want", true).apply()
+                stopping = false
                 if (worker?.isAlive != true) {
-                    stopping = false
                     worker = thread { supervise() }
                 }
+                for (s in Svcs.load(this)) if (s.auto) startSvc(s.name)
             }
         }
         return START_STICKY
     }
+
+    // ---------- Ubuntu: SSH и рабочий стол ----------
 
     private fun doInstall() {
         Bus.state = "installing"
@@ -101,12 +123,79 @@ class UbuntuService : Service() {
             }
         }
         Bus.state = "idle"
-        wakeOff()
     }
+
+    // ---------- пользовательские сервисы ----------
+
+    private inner class Runner(val svc: Svc) {
+        @Volatile var stop = false
+        @Volatile var proc: Process? = null
+        val th: Thread = thread {
+            var delay = 5000L
+            Bus.svcState[svc.name] = "running"
+            while (!stop) {
+                val t0 = System.currentTimeMillis()
+                Bus.slog(svc.name, "▶ запуск: ${svc.cmd}")
+                try {
+                    val dir = svc.dir.replace("'", "'\\''")
+                    val p = Proot.command(
+                        this@UbuntuService, "/bin/bash", "-lc", "cd '$dir' && ${svc.cmd}"
+                    ).start()
+                    proc = p
+                    p.inputStream.bufferedReader().forEachLine { Bus.slog(svc.name, it) }
+                    val code = p.waitFor()
+                    if (stop) break
+                    Bus.slog(svc.name, "■ завершился, код $code")
+                } catch (e: Exception) {
+                    Bus.slog(svc.name, "ОШИБКА: ${e.javaClass.simpleName}: ${e.message}")
+                }
+                val ran = System.currentTimeMillis() - t0
+                delay = if (ran > 60_000) 5000L else minOf(delay * 2, 60_000L)
+                Bus.svcState[svc.name] = "restart"
+                Bus.slog(svc.name, "перезапуск через ${delay / 1000} с")
+                try {
+                    Thread.sleep(delay)
+                } catch (e: InterruptedException) {
+                    break
+                }
+                Bus.svcState[svc.name] = "running"
+            }
+            Bus.svcState[svc.name] = "stopped"
+        }
+
+        fun halt() {
+            stop = true
+            proc?.destroy()
+            th.interrupt()
+        }
+    }
+
+    @Synchronized
+    private fun startSvc(name: String) {
+        if (runners[name]?.th?.isAlive == true) return
+        val svc = Svcs.load(this).firstOrNull { it.name == name } ?: return
+        runners[name] = Runner(svc)
+    }
+
+    @Synchronized
+    private fun stopSvc(name: String) {
+        runners.remove(name)?.halt()
+    }
+
+    private fun maybeIdle() {
+        val busy = synchronized(this) { runners.values.any { it.th.isAlive } }
+        if (!busy && worker?.isAlive != true) stopAll()
+    }
+
+    // ---------- остановка ----------
 
     private fun stopAll() {
         stopping = true
         U.prefs(this).edit().putBoolean("want", false).apply()
+        synchronized(this) {
+            runners.values.forEach { it.halt() }
+            runners.clear()
+        }
         val p = proc
         if (p != null) {
             p.destroy()
@@ -170,7 +259,7 @@ class UbuntuService : Service() {
     }
 }
 
-/** После перезагрузки телефона сам поднимает Ubuntu, если он был включён. */
+/** После перезагрузки телефона сам поднимает Ubuntu и сервисы, если они были включены. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         if (i.action == Intent.ACTION_BOOT_COMPLETED &&
