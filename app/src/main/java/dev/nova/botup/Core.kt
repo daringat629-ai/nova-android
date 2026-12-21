@@ -1,4 +1,4 @@
-package dev.nova.ubuntumobile
+package dev.nova.botup
 
 import android.content.Context
 import android.content.SharedPreferences

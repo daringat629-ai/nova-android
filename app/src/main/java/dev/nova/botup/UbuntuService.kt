@@ -1,4 +1,4 @@
-package dev.nova.ubuntumobile
+package dev.nova.botup
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -19,10 +19,10 @@ import kotlin.concurrent.thread
 class UbuntuService : Service() {
 
     companion object {
-        const val ACTION_START = "dev.nova.ubuntumobile.START"
-        const val ACTION_STOP = "dev.nova.ubuntumobile.STOP"
-        const val ACTION_INSTALL = "dev.nova.ubuntumobile.INSTALL"
-        const val ACTION_SVC = "dev.nova.ubuntumobile.SVC"
+        const val ACTION_START = "dev.nova.botup.START"
+        const val ACTION_STOP = "dev.nova.botup.STOP"
+        const val ACTION_INSTALL = "dev.nova.botup.INSTALL"
+        const val ACTION_SVC = "dev.nova.botup.SVC"
         private const val CH = "um"
     }
 
@@ -69,7 +69,7 @@ class UbuntuService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                goForeground("Ubuntu работает. SSH: 127.0.0.1:2222")
+                goForeground("Ubuntu работает. SSH: 127.0.0.1:2223")
                 U.prefs(this).edit().putBoolean("want", true).apply()
                 stopping = false
                 if (worker?.isAlive != true) {
@@ -88,7 +88,7 @@ class UbuntuService : Service() {
         wakeOn()
         val ok = Installer.install(this) { Bus.log(it) }
         if (ok && !stopping) {
-            goForeground("Ubuntu работает. SSH: 127.0.0.1:2222")
+            goForeground("Ubuntu работает. SSH: 127.0.0.1:2223")
             U.prefs(this).edit().putBoolean("want", true).apply()
             supervise()
         } else {
@@ -230,7 +230,7 @@ class UbuntuService : Service() {
     private fun goForeground(text: String) {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CH, "Ubuntu Mobile", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CH, "BotUp", NotificationManager.IMPORTANCE_LOW)
         )
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
@@ -241,7 +241,7 @@ class UbuntuService : Service() {
         )
         val n = Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_fg)
-            .setContentTitle("Ubuntu Mobile")
+            .setContentTitle("BotUp")
             .setContentText(text)
             .setContentIntent(open)
             .setOngoing(true)

@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "UbuntuMobile"
+rootProject.name = "BotUp"
 include(":app")

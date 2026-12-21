@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "dev.nova.ubuntumobile"
+    namespace = "dev.nova.botup"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "dev.nova.ubuntumobile"
+        applicationId = "dev.nova.botup"
         minSdk = 26
         targetSdk = 34
         versionCode = 2

@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [ubuntu-mobile]
+    branches: [botup]
   workflow_dispatch:
 
 permissions:
@@ -53,19 +53,19 @@ jobs:
         run: gradle --no-daemon assembleDebug
 
       - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk UbuntuMobile.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk BotUp.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: UbuntuMobile-apk
-          path: UbuntuMobile.apk
+          name: BotUp-apk
+          path: BotUp.apk
 
       - name: Publish latest release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release delete ubuntu-mobile-latest --cleanup-tag --yes || true
-          gh release create ubuntu-mobile-latest UbuntuMobile.apk \
+          gh release delete botup-latest --cleanup-tag --yes || true
+          gh release create botup-latest BotUp.apk \
             --target "$GITHUB_SHA" --prerelease \
-            --title "Ubuntu Mobile (latest)" \
-            --notes "Автосборка ветки ubuntu-mobile"
+            --title "BotUp (latest)" \
+            --notes "Автосборка ветки botup"
